@@ -151,6 +151,7 @@ class TestApplyStateUpdates:
         with (
             patch("diffui.server.events.get_diff_numstat", return_value={"a.py": (1, 2)}),
             patch("diffui.server.events.get_diff_status", return_value={"a.py": FileStatus("modified")}),
+            patch("diffui.server.events.get_untracked_files", return_value=["a.py"]),
             patch("diffui.server.events.get_working_changed_files", return_value=["a.py"]),
         ):
             result = _apply_state_updates(["files_changed"])

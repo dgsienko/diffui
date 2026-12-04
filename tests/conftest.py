@@ -80,7 +80,7 @@ def temp_repo(tmp_path_factory) -> Path:
 
 @pytest.fixture(scope="session")
 def rename_repo(tmp_path_factory) -> Path:
-    """A feature branch with a renamed and edited file, a file that only gained lines, a deleted file and an untracked one."""
+    """A feature branch with a renamed and edited file, a file that only gained lines, a deleted file, a non-ASCII name and an untracked file."""
     repo = tmp_path_factory.mktemp("diffui-rename-repo")
     _git(repo, "init", "-q", "-b", "main")
     (repo / "old.py").write_text("".join(f"def f{i}(): ...\n" for i in range(10)))
@@ -93,6 +93,7 @@ def rename_repo(tmp_path_factory) -> Path:
     _git(repo, "mv", "old.py", "new.py")
     (repo / "new.py").write_text("".join(f"def f{i}(): ...\n" for i in range(9)) + "def changed(): ...\n")
     (repo / "mod.py").write_text("a\nb\nc\nd\ne\n")
+    (repo / "café.py").write_text("x = 1\ny = 2\n")
     _git(repo, "rm", "-q", "gone.py")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "rename, extend, delete")

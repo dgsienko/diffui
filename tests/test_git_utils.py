@@ -20,6 +20,7 @@ from diffui.git_utils import (
     get_file_content,
     get_file_mtime,
     get_merge_base,
+    get_untracked_files,
     repo_has_changes,
     repo_relative,
     resolve_repos,
@@ -187,7 +188,12 @@ class TestGetDiffNumstat:
 
     def test_keys_a_rename_by_its_new_path(self, rename_repo):
         set_active_repo(rename_repo)
-        assert get_diff_numstat(get_merge_base("main")) == {"new.py": (1, 1), "mod.py": (2, 0), "gone.py": (0, 1)}
+        assert get_diff_numstat(get_merge_base("main")) == {
+            "new.py": (1, 1),
+            "mod.py": (2, 0),
+            "café.py": (2, 0),
+            "gone.py": (0, 1),
+        }
 
 
 class TestParseNumstat:
@@ -210,12 +216,28 @@ class TestDiffStatus:
 
     def test_branch_status_has_a_rename_an_additions_only_edit_and_untracked_files(self, rename_repo):
         set_active_repo(rename_repo)
-        assert get_diff_status(get_merge_base("main")) == {
+        assert get_diff_status(get_merge_base("main"), get_untracked_files()) == {
             "new.py": FileStatus("renamed", "old.py"),
             "mod.py": FileStatus("modified"),
+            "café.py": FileStatus("added"),
             "gone.py": FileStatus("deleted"),
             "fresh.txt": FileStatus("added"),
         }
+
+
+class TestRenamesWithoutGitDefault:
+    @pytest.fixture(autouse=True)
+    def _renames_off(self, monkeypatch, rename_repo):
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", "diff.renames")
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", "false")
+        set_active_repo(rename_repo)
+
+    def test_branch_commands_still_pair_a_rename(self):
+        base = get_merge_base("main")
+        assert sorted(get_changed_files(base)) == ["café.py", "gone.py", "mod.py", "new.py"]
+        assert get_diff_numstat(base)["new.py"] == (1, 1)
+        assert get_diff_status(base, [])["new.py"] == FileStatus("renamed", "old.py")
 
 
 class TestRepoRelative:

@@ -12,11 +12,12 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from diffui.cli import export_json
-from diffui.git_utils import set_active_repo
+from diffui.git_utils import FileStatus, set_active_repo
 from diffui.server import routes_review
 from diffui.server.app import create_app
 from diffui.server.events import _apply_state_updates
 from diffui.server.routes_review import _process_status
+from diffui.server.state import app_state
 from diffui.server.theme_css import generate_css_vars
 from diffui.server.turns import TurnTracker, poll_once
 from diffui.themes.definitions import ALL_THEMES
@@ -308,6 +309,7 @@ class TestFileStatus:
         assert {p: (f["status"], f.get("old_path")) for p, f in files.items()} == {
             "new.py": ("renamed", "old.py"),
             "mod.py": ("modified", None),
+            "café.py": ("added", None),
             "gone.py": ("deleted", None),
             "fresh.txt": ("added", None),
         }
@@ -329,11 +331,19 @@ class TestFileStatus:
         assert (data["adds"], data["dels"]) == (1, 1)
         assert data["file_note"].startswith("Renamed from old.py")
 
-        # Comments anchor on the diff line index of the new path, as for any other file.
-        index = next(ln["index"] for ln in lines if ln["type"] == "add")
+    def test_comment_on_renamed_file_anchors_on_new_path_line_index(self, client):
+        data = client.get("/api/diff/new.py").json()
+        index = next(ln["index"] for h in data["hunks"] for ln in h["lines"] if ln["type"] == "add")
         client.post("/api/comments", json={"file_path": "new.py", "line_index": index, "comment": "why"})
         saved = client.get("/api/comments").json()["new.py"]
         assert [c["line_index"] for c in saved] == [index]
+
+    def test_diff_is_regenerated_when_the_rename_pairing_changes(self, client):
+        client.get("/api/diff/new.py")
+        app_state.file_status["new.py"] = FileStatus("renamed", "gone.py")
+        with patch("diffui.server.routes_diff.get_full_diff", return_value="") as full_diff:
+            client.get("/api/diff/new.py")
+        assert full_diff.call_args.kwargs["old_path"] == "gone.py"
 
 
 class TestReviewModule:

@@ -45,7 +45,7 @@ export function FileHeader({ activeFile, oldPath, stats, reviewed, diffMode, onD
               <span class="stats-del">−${stats.dels}</span>
             </span>
           `}
-          ${oldPath && html`<span class="file-header-note" title=${oldPath}>Renamed from ${oldPath}</span>`}
+          ${oldPath && diffMode === 'file' && html`<span class="file-header-note" title=${oldPath}>Renamed from ${oldPath}</span>`}
         `}
       </div>
       <div class="file-header-actions">

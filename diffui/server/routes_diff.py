@@ -27,7 +27,7 @@ LAST_TURN = "last-turn"
 
 router = APIRouter(prefix="/api")
 
-_diff_cache: dict[tuple[str, str, str, str, float], str] = {}
+_diff_cache: dict[tuple[str, str, str, str, float, str | None], str] = {}
 _cache_lock = threading.Lock()
 _MAX_CACHE = 128
 
@@ -45,18 +45,19 @@ def _get_diff(path: str, view: str, context: int = 3, ignore_whitespace: bool = 
     repo_id = str(get_repo_root())
     merge_base = app_state.merge_base
     mtime = get_file_mtime(path)
+    # A rename can re-pair without the file itself changing, so the old path is part of the key.
+    change = app_state.file_status.get(path) if view == "all" else None
+    old_path = change.old_path if change else None
     ws_flag = "w" if ignore_whitespace else ""
     turn = app_state.last_turn if view == LAST_TURN else None
     cache_view = f"{view}@{turn.base}" if turn else view
-    cache_key = (repo_id, merge_base, path, f"{cache_view}:c{context}:{ws_flag}", mtime)
+    cache_key = (repo_id, merge_base, path, f"{cache_view}:c{context}:{ws_flag}", mtime, old_path)
 
     with _cache_lock:
         if cache_key in _diff_cache:
             return _diff_cache[cache_key]
 
     if view == "all":
-        change = app_state.file_status.get(path)
-        old_path = change.old_path if change else None
         result = get_full_diff(merge_base, path, context, ignore_whitespace=ignore_whitespace, old_path=old_path)
     elif view == "working":
         result = get_working_diff(path, context, ignore_whitespace=ignore_whitespace)

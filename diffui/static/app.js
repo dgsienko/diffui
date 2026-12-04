@@ -193,7 +193,6 @@ function App() {
 
   const { saveScrollPosition, scrollToLineAndFlash, scrollToHunk } = useDiffScroll({ diffRef, activeFile, activeFileRef, diffData, scrollPositions, scrollToLineRef, searchJumpRef });
 
-  // Opens the linked file the way search does: a file outside the diff is browsed read only.
   const openDeepLink = (fileList, savedMode) => {
     const { file, line } = DEEP_LINK;
     const params = new URLSearchParams(location.search);
@@ -216,7 +215,6 @@ function App() {
   useEffect(() => {
     Promise.all([fetchTheme(), fetchRepos(), fetchBranch(), fetchCommits(), fetchFiles(), fetchComments()]).then(async ([, , , , fileList]) => {
       const [session, settings] = await Promise.all(['/api/session', '/api/settings'].map(u => fetch(u).then(r => r.json()))).catch(() => [{}, {}]);
-      // A deep link wins over the restored file.
       const savedFile = DEEP_LINK ? null : session.activeFile;
       if (savedFile) setActiveFile(savedFile);
       if (session.diffMode) setDiffMode(session.diffMode);
