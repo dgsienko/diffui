@@ -41,12 +41,22 @@ const html = htm.bind(h);
 // Context sent for "All lines": large enough that git shows every line of the file.
 const FULL_CONTEXT = 1000000;
 
+// A link to /?file=<path>&line=<new-side line>&view=<all|working|last-turn> opens that file and line on load.
+const DEEP_LINK = (() => {
+  const params = new URLSearchParams(location.search);
+  const file = params.get('file');
+  if (!file) return null;
+  const line = parseInt(params.get('line'), 10);
+  const view = params.get('view');
+  return { file, line: line > 0 ? line : null, view: ['all', 'working', 'last-turn'].includes(view) ? view : null };
+})();
+
 function App() {
   const [repos, setRepos] = useState([]);
   const [files, setFiles] = useState([]);
   const [activeFile, setActiveFile] = useState(null);
   const [diffData, setDiffData] = useState(null);
-  const [view, setView] = useState('all');
+  const [view, setView] = useState(DEEP_LINK?.view || 'all');
   const [emptyReason, setEmptyReason] = useState(null);
   const [commits, setCommits] = useState([]);
   const [branch, setBranch] = useState(null);
@@ -178,15 +188,37 @@ function App() {
       fetchDiff(newActive);
     }
     setLoading(false);
+    return data;
   }, [fetchDiff]);
 
   const { saveScrollPosition, scrollToLineAndFlash, scrollToHunk } = useDiffScroll({ diffRef, activeFile, activeFileRef, diffData, scrollPositions, scrollToLineRef, searchJumpRef });
 
+  // Opens the linked file the way search does: a file outside the diff is browsed read only.
+  const openDeepLink = (fileList, savedMode) => {
+    const { file, line } = DEEP_LINK;
+    const params = new URLSearchParams(location.search);
+    ['file', 'line', 'view'].forEach(k => params.delete(k));
+    const rest = params.toString();
+    history.replaceState(null, '', location.pathname + (rest ? `?${rest}` : ''));
+    setActiveFile(file);
+    if (!fileList.some(f => f.path === file)) {
+      setDiffData(null);
+      setBrowsing(true);
+      setFileLine(line);
+      return;
+    }
+    fetchDiff(file);
+    if (!line) return;
+    if (savedMode === 'file') setFileLine(line);
+    else searchJumpRef.current = { path: file, line };
+  };
+
   useEffect(() => {
-    Promise.all([fetchTheme(), fetchRepos(), fetchBranch(), fetchCommits(), fetchFiles(), fetchComments()]).then(async () => {
-      const [session, settings] = await Promise.all(['/api/session', '/api/settings'].map(u => fetch(u).then(r => r.json()))).catch(() => []);
-      if (!session) return;
-      if (session.activeFile) setActiveFile(session.activeFile);
+    Promise.all([fetchTheme(), fetchRepos(), fetchBranch(), fetchCommits(), fetchFiles(), fetchComments()]).then(async ([, , , , fileList]) => {
+      const [session, settings] = await Promise.all(['/api/session', '/api/settings'].map(u => fetch(u).then(r => r.json()))).catch(() => [{}, {}]);
+      // A deep link wins over the restored file.
+      const savedFile = DEEP_LINK ? null : session.activeFile;
+      if (savedFile) setActiveFile(savedFile);
       if (session.diffMode) setDiffMode(session.diffMode);
       if (session.showFileTree !== undefined) setShowFileTree(session.showFileTree);
       if (session.showReviewed !== undefined) setShowReviewed(session.showReviewed);
@@ -203,9 +235,10 @@ function App() {
         showAllLinesRef.current = true;
         contextRef.current = FULL_CONTEXT;
         setShowAllLines(true);
-        if (activeFileRef.current && !session.activeFile) fetchDiff(activeFileRef.current);
+        if (activeFileRef.current && !savedFile && !DEEP_LINK) fetchDiff(activeFileRef.current);
       }
-      if (session.activeFile) fetchDiff(session.activeFile);
+      if (savedFile) fetchDiff(savedFile);
+      if (DEEP_LINK) openDeepLink(fileList, session.diffMode);
     });
   }, []);
 
@@ -436,6 +469,7 @@ function App() {
   }, [files, showReviewed, sortByRisk, fileFilter, groupMode]);
   const previewing = showPreview && !!activeFile && !browsing && isPreviewable(activeFile);
   const activeFileReviewed = useMemo(() => files.find(f => f.path === activeFile)?.reviewed, [files, activeFile]);
+  const activeFileOldPath = useMemo(() => files.find(f => f.path === activeFile)?.old_path, [files, activeFile]);
 
   visibleFilesRef.current = visibleFiles;
 
@@ -556,6 +590,7 @@ function App() {
       <div class="diff-pane">
         <${FileHeader}
           activeFile=${activeFile}
+          oldPath=${activeFileOldPath}
           stats=${activeStats}
           reviewed=${activeFileReviewed}
           diffMode=${diffMode}

@@ -141,30 +141,34 @@ def view_files(view: str) -> tuple[list[str], dict[str, tuple[int, int]]]:
 
 def _file_entries(view: str, order: str, hide_ignored: bool) -> list[dict]:
     files, numstat = view_files(view)
+    statuses = app_state.file_status if view == "all" else {}
     result = []
     for f in files:
         adds, dels = numstat.get(f, (0, 0))
         risk_score, risk_level, risk_reasons = _score_risk(f, adds, dels)
         comments = app_state.comments.get(f, [])
-        result.append(
-            {
-                "path": f,
-                "short_name": short_name(f),
-                "dir": f.rpartition("/")[0] or ".",
-                "reviewed": f in app_state.reviewed,
-                "review_mtime": app_state.reviewed.get(f),
-                "file_mtime": get_file_mtime(f),
-                "has_comments": f in app_state.comments,
-                "comment_count": len(comments),
-                "open_comment_count": sum(1 for c in comments if is_comment_open(c)),
-                "adds": adds,
-                "dels": dels,
-                "risk_score": risk_score,
-                "risk_level": risk_level,
-                "risk_reasons": risk_reasons,
-                "ignored": _is_ignored(f),
-            }
-        )
+        entry = {
+            "path": f,
+            "short_name": short_name(f),
+            "dir": f.rpartition("/")[0] or ".",
+            "reviewed": f in app_state.reviewed,
+            "review_mtime": app_state.reviewed.get(f),
+            "file_mtime": get_file_mtime(f),
+            "has_comments": f in app_state.comments,
+            "comment_count": len(comments),
+            "open_comment_count": sum(1 for c in comments if is_comment_open(c)),
+            "adds": adds,
+            "dels": dels,
+            "risk_score": risk_score,
+            "risk_level": risk_level,
+            "risk_reasons": risk_reasons,
+            "ignored": _is_ignored(f),
+        }
+        if change := statuses.get(f):
+            entry["status"] = change.status
+            if change.old_path:
+                entry["old_path"] = change.old_path
+        result.append(entry)
     if hide_ignored:
         result = [f for f in result if not f["ignored"]]
     return _order_files(result, order)

@@ -8,10 +8,13 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from diffui.cli import export_json
+from diffui.git_utils import set_active_repo
 from diffui.server import routes_review
+from diffui.server.app import create_app
 from diffui.server.events import _apply_state_updates
 from diffui.server.routes_review import _process_status
 from diffui.server.theme_css import generate_css_vars
@@ -290,6 +293,31 @@ class TestServerRoutes:
         assert len(data["head_sha"]) == 40
         assert data["merge_base"] != data["head_sha"]
         assert data["remote_url"] == ""
+
+
+class TestFileStatus:
+    @pytest.fixture
+    def client(self, rename_repo, temp_repo):
+        set_active_repo(rename_repo)
+        yield TestClient(create_app([rename_repo]), base_url="http://localhost")
+        set_active_repo(temp_repo)
+        create_app([temp_repo])
+
+    def test_all_view_reports_status_and_the_old_path_of_a_rename(self, client):
+        files = {f["path"]: f for f in client.get("/api/files").json()}
+        assert {p: (f["status"], f.get("old_path")) for p, f in files.items()} == {
+            "new.py": ("renamed", "old.py"),
+            "mod.py": ("modified", None),
+            "gone.py": ("deleted", None),
+            "fresh.txt": ("added", None),
+        }
+        assert (files["new.py"]["adds"], files["new.py"]["dels"]) == (1, 1)
+        assert (files["mod.py"]["adds"], files["mod.py"]["dels"]) == (2, 0)
+
+    def test_other_views_leave_status_to_the_client(self, client):
+        files = client.get("/api/files?view=working").json()
+        assert [f["path"] for f in files] == ["fresh.txt"]
+        assert "status" not in files[0]
 
 
 class TestReviewModule:

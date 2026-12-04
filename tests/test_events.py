@@ -6,6 +6,7 @@ from unittest.mock import patch
 import pytest
 from watchfiles import Change
 
+from diffui.git_utils import FileStatus
 from diffui.server.events import (
     _apply_state_updates,
     _broadcast,
@@ -145,14 +146,17 @@ class TestApplyStateUpdates:
 
     def test_files_changed_refreshes_numstat_and_working_files(self, monkeypatch):
         monkeypatch.setattr(app_state, "numstat", {})
+        monkeypatch.setattr(app_state, "file_status", {})
         monkeypatch.setattr(app_state, "working_files", [])
         with (
             patch("diffui.server.events.get_diff_numstat", return_value={"a.py": (1, 2)}),
+            patch("diffui.server.events.get_diff_status", return_value={"a.py": FileStatus("modified")}),
             patch("diffui.server.events.get_working_changed_files", return_value=["a.py"]),
         ):
             result = _apply_state_updates(["files_changed"])
 
         assert app_state.numstat == {"a.py": (1, 2)}
+        assert app_state.file_status == {"a.py": FileStatus("modified")}
         assert app_state.working_files == ["a.py"]
         assert result == ["files_changed"]
 

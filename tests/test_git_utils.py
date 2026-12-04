@@ -5,14 +5,18 @@ from pathlib import Path
 import pytest
 
 from diffui.git_utils import (
+    FileStatus,
     PathOutsideRepo,
     _load_json,
+    _parse_name_status,
+    _parse_numstat,
     _safe_name,
     _save_json,
     diff_stat,
     discover_sibling_repos,
     get_changed_files,
     get_diff_numstat,
+    get_diff_status,
     get_file_content,
     get_file_mtime,
     get_merge_base,
@@ -180,6 +184,38 @@ class TestGetDiffNumstat:
     def test_counts_committed_and_working_changes_but_not_untracked_files(self, temp_repo):
         set_active_repo(temp_repo)
         assert get_diff_numstat(get_merge_base("main")) == {"app.py": (3, 2), "extra.py": (1, 0)}
+
+    def test_keys_a_rename_by_its_new_path(self, rename_repo):
+        set_active_repo(rename_repo)
+        assert get_diff_numstat(get_merge_base("main")) == {"new.py": (1, 1), "mod.py": (2, 0), "gone.py": (0, 1)}
+
+
+class TestParseNumstat:
+    def test_reads_plain_binary_and_rename_records(self):
+        out = "1\t2\ta.py\0-\t-\timg.png\0" + "3\t0\t\0old name.py\0new name.py\0" + "4\t5\tb.py\0"
+        assert _parse_numstat(out) == {"a.py": (1, 2), "img.png": (0, 0), "new name.py": (3, 0), "b.py": (4, 5)}
+
+
+class TestDiffStatus:
+    def test_reads_every_kind_of_change(self):
+        out = "A\0a.py\0M\0m.py\0D\0d.py\0T\0t.py\0R087\0old.py\0new.py\0C100\0src.py\0copy.py\0"
+        assert _parse_name_status(out) == {
+            "a.py": FileStatus("added"),
+            "m.py": FileStatus("modified"),
+            "d.py": FileStatus("deleted"),
+            "t.py": FileStatus("modified"),
+            "new.py": FileStatus("renamed", "old.py"),
+            "copy.py": FileStatus("added"),
+        }
+
+    def test_branch_status_has_a_rename_an_additions_only_edit_and_untracked_files(self, rename_repo):
+        set_active_repo(rename_repo)
+        assert get_diff_status(get_merge_base("main")) == {
+            "new.py": FileStatus("renamed", "old.py"),
+            "mod.py": FileStatus("modified"),
+            "gone.py": FileStatus("deleted"),
+            "fresh.txt": FileStatus("added"),
+        }
 
 
 class TestRepoRelative:
