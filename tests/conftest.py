@@ -97,7 +97,7 @@ def rename_repo(tmp_path_factory) -> Path:
     _git(repo, "rm", "-q", "gone.py")
     _git(repo, "add", "-A")
     _git(repo, "commit", "-qm", "rename, extend, delete")
-    (repo / "fresh.txt").write_text("untracked\n")
+    (repo / "frésh.txt").write_text("untracked\n")
     return repo
 
 

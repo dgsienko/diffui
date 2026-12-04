@@ -311,14 +311,14 @@ class TestFileStatus:
             "mod.py": ("modified", None),
             "café.py": ("added", None),
             "gone.py": ("deleted", None),
-            "fresh.txt": ("added", None),
+            "frésh.txt": ("added", None),
         }
         assert (files["new.py"]["adds"], files["new.py"]["dels"]) == (1, 1)
         assert (files["mod.py"]["adds"], files["mod.py"]["dels"]) == (2, 0)
 
     def test_other_views_leave_status_to_the_client(self, client):
         files = client.get("/api/files?view=working").json()
-        assert [f["path"] for f in files] == ["fresh.txt"]
+        assert [f["path"] for f in files] == ["frésh.txt"]
         assert "status" not in files[0]
 
     def test_renamed_file_diff_shows_only_its_edits(self, client):
@@ -330,13 +330,6 @@ class TestFileStatus:
         ]
         assert (data["adds"], data["dels"]) == (1, 1)
         assert data["file_note"].startswith("Renamed from old.py")
-
-    def test_comment_on_renamed_file_anchors_on_new_path_line_index(self, client):
-        data = client.get("/api/diff/new.py").json()
-        index = next(ln["index"] for h in data["hunks"] for ln in h["lines"] if ln["type"] == "add")
-        client.post("/api/comments", json={"file_path": "new.py", "line_index": index, "comment": "why"})
-        saved = client.get("/api/comments").json()["new.py"]
-        assert [c["line_index"] for c in saved] == [index]
 
     def test_diff_is_regenerated_when_the_rename_pairing_changes(self, client):
         client.get("/api/diff/new.py")

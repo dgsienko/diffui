@@ -185,7 +185,7 @@ def get_full_diff(
     merge_base: str, path: str, context: int = 3, *, ignore_whitespace: bool = False, old_path: str | None = None
 ) -> str:
     # Naming both paths lets git pair them as a rename, so only the real edits show.
-    args = ["diff", "-M", f"-U{context}"] if old_path else ["diff", f"-U{context}"]
+    args = ["diff", "-M", f"-U{context}"]
     if ignore_whitespace:
         args.append("-w")
     args.extend([merge_base, "--", *([old_path] if old_path else []), path])

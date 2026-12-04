@@ -19,8 +19,9 @@ from diffui.git_utils import (
     get_diff_status,
     get_file_content,
     get_file_mtime,
+    get_full_diff,
     get_merge_base,
-    get_untracked_files,
+    get_working_changed_files,
     repo_has_changes,
     repo_relative,
     resolve_repos,
@@ -214,15 +215,15 @@ class TestDiffStatus:
             "copy.py": FileStatus("added"),
         }
 
-    def test_branch_status_has_a_rename_an_additions_only_edit_and_untracked_files(self, rename_repo):
+    def test_working_files_keep_non_ascii_names(self, rename_repo):
         set_active_repo(rename_repo)
-        assert get_diff_status(get_merge_base("main"), get_untracked_files()) == {
-            "new.py": FileStatus("renamed", "old.py"),
-            "mod.py": FileStatus("modified"),
-            "café.py": FileStatus("added"),
-            "gone.py": FileStatus("deleted"),
-            "fresh.txt": FileStatus("added"),
-        }
+        cafe = rename_repo / "café.py"
+        original = cafe.read_text()
+        cafe.write_text(original + "z = 3\n")
+        try:
+            assert get_working_changed_files() == ["café.py", "frésh.txt"]
+        finally:
+            cafe.write_text(original)
 
 
 class TestRenamesWithoutGitDefault:
@@ -238,6 +239,12 @@ class TestRenamesWithoutGitDefault:
         assert sorted(get_changed_files(base)) == ["café.py", "gone.py", "mod.py", "new.py"]
         assert get_diff_numstat(base)["new.py"] == (1, 1)
         assert get_diff_status(base, [])["new.py"] == FileStatus("renamed", "old.py")
+        edits = [
+            ln
+            for ln in get_full_diff(base, "new.py", old_path="old.py").splitlines()
+            if ln[:1] in "+-" and ln[:3] not in ("+++", "---")
+        ]
+        assert edits == ["-def f9(): ...", "+def changed(): ..."]
 
 
 class TestRepoRelative:
