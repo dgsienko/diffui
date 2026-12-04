@@ -78,6 +78,29 @@ def temp_repo(tmp_path_factory) -> Path:
     return repo
 
 
+@pytest.fixture(scope="session")
+def rename_repo(tmp_path_factory) -> Path:
+    """A feature branch with a renamed and edited file, a file that only gained lines, a deleted file, a non-ASCII name and an untracked file."""
+    repo = tmp_path_factory.mktemp("diffui-rename-repo")
+    _git(repo, "init", "-q", "-b", "main")
+    (repo / "old.py").write_text("".join(f"def f{i}(): ...\n" for i in range(10)))
+    (repo / "mod.py").write_text("a\nb\nc\n")
+    (repo / "gone.py").write_text("bye\n")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "initial commit")
+
+    _git(repo, "checkout", "-qb", "feature")
+    _git(repo, "mv", "old.py", "new.py")
+    (repo / "new.py").write_text("".join(f"def f{i}(): ...\n" for i in range(9)) + "def changed(): ...\n")
+    (repo / "mod.py").write_text("a\nb\nc\nd\ne\n")
+    (repo / "café.py").write_text("x = 1\ny = 2\n")
+    _git(repo, "rm", "-q", "gone.py")
+    _git(repo, "add", "-A")
+    _git(repo, "commit", "-qm", "rename, extend, delete")
+    (repo / "frésh.txt").write_text("untracked\n")
+    return repo
+
+
 @pytest.fixture(scope="class")
 def _server_app(temp_repo) -> TestClient:
     diffui.git_utils.set_active_repo(temp_repo)

@@ -4,11 +4,13 @@ build-backend = "hatchling.build"
 
 [project]
 name = "diffui"
-version = "0.12.1"
+version = "0.13.0"
 description = "UI for reviewing AI agent diffs"
 requires-python = ">=3.10"
 dependencies = [
     "fastapi>=0.110",
+    # 1.46 changed get_logger, which breaks every request on FastAPI 0.162
+    "opentelemetry-api<1.46",
     "uvicorn[standard]>=0.28",
     "pygments>=2.17",
     "watchfiles>=1.0",

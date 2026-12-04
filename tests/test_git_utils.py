@@ -5,17 +5,23 @@ from pathlib import Path
 import pytest
 
 from diffui.git_utils import (
+    FileStatus,
     PathOutsideRepo,
     _load_json,
+    _parse_name_status,
+    _parse_numstat,
     _safe_name,
     _save_json,
     diff_stat,
     discover_sibling_repos,
     get_changed_files,
     get_diff_numstat,
+    get_diff_status,
     get_file_content,
     get_file_mtime,
+    get_full_diff,
     get_merge_base,
+    get_working_changed_files,
     repo_has_changes,
     repo_relative,
     resolve_repos,
@@ -180,6 +186,64 @@ class TestGetDiffNumstat:
     def test_counts_committed_and_working_changes_but_not_untracked_files(self, temp_repo):
         set_active_repo(temp_repo)
         assert get_diff_numstat(get_merge_base("main")) == {"app.py": (3, 2), "extra.py": (1, 0)}
+
+    def test_keys_a_rename_by_its_new_path(self, rename_repo):
+        set_active_repo(rename_repo)
+        assert get_diff_numstat(get_merge_base("main")) == {
+            "new.py": (1, 1),
+            "mod.py": (2, 0),
+            "café.py": (2, 0),
+            "gone.py": (0, 1),
+        }
+
+
+class TestParseNumstat:
+    def test_reads_plain_binary_and_rename_records(self):
+        out = "1\t2\ta.py\0-\t-\timg.png\0" + "3\t0\t\0old name.py\0new name.py\0" + "4\t5\tb.py\0"
+        assert _parse_numstat(out) == {"a.py": (1, 2), "img.png": (0, 0), "new name.py": (3, 0), "b.py": (4, 5)}
+
+
+class TestDiffStatus:
+    def test_reads_every_kind_of_change(self):
+        out = "A\0a.py\0M\0m.py\0D\0d.py\0T\0t.py\0R087\0old.py\0new.py\0"
+        assert _parse_name_status(out) == {
+            "a.py": FileStatus("added"),
+            "m.py": FileStatus("modified"),
+            "d.py": FileStatus("deleted"),
+            "t.py": FileStatus("modified"),
+            "new.py": FileStatus("renamed", "old.py"),
+        }
+
+    def test_working_files_keep_non_ascii_names(self, rename_repo):
+        set_active_repo(rename_repo)
+        cafe = rename_repo / "café.py"
+        original = cafe.read_text()
+        cafe.write_text(original + "z = 3\n")
+        try:
+            assert get_working_changed_files() == ["café.py", "frésh.txt"]
+        finally:
+            cafe.write_text(original)
+
+
+class TestRenamesWithoutGitDefault:
+    @pytest.fixture(autouse=True)
+    def _renames_off(self, monkeypatch, rename_repo):
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", "diff.renames")
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", "false")
+        set_active_repo(rename_repo)
+
+    def test_branch_commands_still_pair_a_rename(self):
+        base = get_merge_base("main")
+        assert sorted(get_changed_files(base)) == ["café.py", "gone.py", "mod.py", "new.py"]
+        assert get_diff_numstat(base)["new.py"] == (1, 1)
+        assert get_diff_status(base, [])["new.py"] == FileStatus("renamed", "old.py")
+        edits = [
+            ln
+            for ln in get_full_diff(base, "new.py", old_path="old.py").splitlines()
+            if ln[:1] in "+-" and ln[:3] not in ("+++", "---")
+        ]
+        assert edits == ["-def f9(): ...", "+def changed(): ..."]
 
 
 class TestRepoRelative:

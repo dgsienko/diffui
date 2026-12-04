@@ -8,12 +8,16 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from diffui.cli import export_json
+from diffui.git_utils import FileStatus, set_active_repo
 from diffui.server import routes_review
+from diffui.server.app import create_app
 from diffui.server.events import _apply_state_updates
 from diffui.server.routes_review import _process_status
+from diffui.server.state import app_state
 from diffui.server.theme_css import generate_css_vars
 from diffui.server.turns import TurnTracker, poll_once
 from diffui.themes.definitions import ALL_THEMES
@@ -290,6 +294,49 @@ class TestServerRoutes:
         assert len(data["head_sha"]) == 40
         assert data["merge_base"] != data["head_sha"]
         assert data["remote_url"] == ""
+
+
+class TestFileStatus:
+    @pytest.fixture
+    def client(self, rename_repo, temp_repo):
+        set_active_repo(rename_repo)
+        yield TestClient(create_app([rename_repo]), base_url="http://localhost")
+        set_active_repo(temp_repo)
+        create_app([temp_repo])
+
+    def test_all_view_reports_status_and_the_old_path_of_a_rename(self, client):
+        files = {f["path"]: f for f in client.get("/api/files").json()}
+        assert {p: (f["status"], f.get("old_path")) for p, f in files.items()} == {
+            "new.py": ("renamed", "old.py"),
+            "mod.py": ("modified", None),
+            "café.py": ("added", None),
+            "gone.py": ("deleted", None),
+            "frésh.txt": ("added", None),
+        }
+        assert (files["new.py"]["adds"], files["new.py"]["dels"]) == (1, 1)
+        assert (files["mod.py"]["adds"], files["mod.py"]["dels"]) == (2, 0)
+
+    def test_other_views_leave_status_to_the_client(self, client):
+        files = client.get("/api/files?view=working").json()
+        assert [f["path"] for f in files] == ["frésh.txt"]
+        assert "status" not in files[0]
+
+    def test_renamed_file_diff_shows_only_its_edits(self, client):
+        data = client.get("/api/diff/new.py").json()
+        lines = [ln for h in data["hunks"] for ln in h["lines"] if ln["type"] != "context"]
+        assert [(ln["type"], ln["text"]) for ln in lines] == [
+            ("remove", "-def f9(): ..."),
+            ("add", "+def changed(): ..."),
+        ]
+        assert (data["adds"], data["dels"]) == (1, 1)
+        assert data["file_note"].startswith("Renamed from old.py")
+
+    def test_diff_is_regenerated_when_the_rename_pairing_changes(self, client):
+        client.get("/api/diff/new.py")
+        app_state.file_status["new.py"] = FileStatus("renamed", "gone.py")
+        with patch("diffui.server.routes_diff.get_full_diff", return_value="") as full_diff:
+            client.get("/api/diff/new.py")
+        assert full_diff.call_args.kwargs["old_path"] == "gone.py"
 
 
 class TestReviewModule:
@@ -640,14 +687,14 @@ class TestLastTurn:
         assert started is True
         assert _server_app.get("/api/last-turn").json()["reason"] == "Nothing has changed since the last turn started"
 
-        extra, fresh = temp_repo / "extra.py", temp_repo / "fresh.txt"
+        extra, fresh = temp_repo / "extra.py", temp_repo / "frésh.txt"
         try:
             extra.write_text("VALUE = 1\nVALUE = 2\n")
             fresh.write_text("brand new\n")
             _apply_state_updates(["files_changed"])
 
             files = _server_app.get("/api/files?view=last-turn").json()
-            assert [(f["path"], f["adds"], f["dels"]) for f in files] == [("extra.py", 1, 0), ("fresh.txt", 1, 0)]
+            assert [(f["path"], f["adds"], f["dels"]) for f in files] == [("extra.py", 1, 0), ("frésh.txt", 1, 0)]
             assert _server_app.get("/api/last-turn").json()["reason"] is None
             diff = _server_app.get("/api/diff/extra.py?view=last-turn").json()
             assert [ln["text"] for h in diff["hunks"] for ln in h["lines"] if ln["type"] == "add"] == ["+VALUE = 2"]

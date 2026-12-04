@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 GIT_TIMEOUT = 30
 
@@ -181,11 +181,14 @@ def get_branch_commits(merge_base: str) -> list[Commit]:
     return commits
 
 
-def get_full_diff(merge_base: str, path: str, context: int = 3, *, ignore_whitespace: bool = False) -> str:
-    args = ["diff", f"-U{context}"]
+def get_full_diff(
+    merge_base: str, path: str, context: int = 3, *, ignore_whitespace: bool = False, old_path: str | None = None
+) -> str:
+    # Naming both paths lets git pair them as a rename, so only the real edits show.
+    args = ["diff", "-M", f"-U{context}"]
     if ignore_whitespace:
         args.append("-w")
-    args.extend([merge_base, "--", path])
+    args.extend([merge_base, "--", *([old_path] if old_path else []), path])
     result = _git(*args).stdout
     if result.strip() or _is_tracked(path):
         return result
@@ -243,36 +246,74 @@ def get_commit_diff(commit_sha: str, path: str, context: int = 3, *, ignore_whit
     return result.stdout
 
 
+def _split_z(stdout: str) -> list[str]:
+    return [f for f in stdout.split("\0") if f]
+
+
 def get_changed_files(merge_base: str) -> list[str]:
-    result = _git("diff", "--name-only", merge_base)
-    return [f for f in result.stdout.strip().splitlines() if f]
+    # -z keeps a non-ASCII name unquoted, so it matches the keys of get_diff_numstat and get_diff_status.
+    return _split_z(_git("diff", "--name-only", "-M", "-z", merge_base).stdout)
 
 
 def _parse_numstat(stdout: str) -> dict[str, tuple[int, int]]:
+    """Parse `git diff --numstat -z`. A rename has an empty path field, then the old and new paths, and is keyed by the new one."""
     stats: dict[str, tuple[int, int]] = {}
-    for line in stdout.strip().splitlines():
-        parts = line.split("\t", 2)
-        if len(parts) == 3:
-            adds = int(parts[0]) if parts[0] != "-" else 0
-            dels = int(parts[1]) if parts[1] != "-" else 0
-            stats[parts[2]] = (adds, dels)
+    fields = iter(stdout.split("\0"))
+    for field_ in fields:
+        parts = field_.split("\t", 2)
+        if len(parts) != 3:
+            continue
+        path = parts[2]
+        if not path:
+            next(fields, "")
+            path = next(fields, "")
+        adds = int(parts[0]) if parts[0] != "-" else 0
+        dels = int(parts[1]) if parts[1] != "-" else 0
+        stats[path] = (adds, dels)
     return stats
 
 
 def get_diff_numstat(merge_base: str) -> dict[str, tuple[int, int]]:
-    return _parse_numstat(_git("diff", "--numstat", merge_base).stdout)
+    return _parse_numstat(_git("diff", "--numstat", "-M", "-z", merge_base).stdout)
 
 
-def get_working_changed_files() -> list[str]:
-    unstaged = _git("diff", "--name-only", "HEAD").stdout
-    staged = _git("diff", "--name-only", "--cached").stdout
-    untracked = _git("ls-files", "--others", "--exclude-standard").stdout
-    files = set()
-    for output in (unstaged, staged, untracked):
-        for f in output.strip().splitlines():
-            if f:
-                files.add(f)
-    return sorted(files)
+class FileStatus(NamedTuple):
+    status: str
+    old_path: str | None = None
+
+
+_STATUS_NAMES = {"A": "added", "D": "deleted", "R": "renamed"}
+
+
+def _parse_name_status(stdout: str) -> dict[str, FileStatus]:
+    """Parse `git diff --name-status -z` into path -> status. A rename lists the old path, then the new one."""
+    result: dict[str, FileStatus] = {}
+    fields = iter(stdout.split("\0"))
+    for code in fields:
+        if not code:
+            continue
+        kind = code[0]
+        first = next(fields, "")
+        path = next(fields, "") if kind == "R" else first
+        result[path] = FileStatus(_STATUS_NAMES.get(kind, "modified"), first if kind == "R" else None)
+    return result
+
+
+def get_untracked_files() -> list[str]:
+    return _split_z(_git("ls-files", "--others", "--exclude-standard", "-z").stdout)
+
+
+def get_diff_status(merge_base: str, untracked: list[str]) -> dict[str, FileStatus]:
+    result = _parse_name_status(_git("diff", "--name-status", "-M", "-z", merge_base).stdout)
+    for path in untracked:
+        result.setdefault(path, FileStatus("added"))
+    return result
+
+
+def get_working_changed_files(untracked: list[str] | None = None) -> list[str]:
+    unstaged = _split_z(_git("diff", "--name-only", "-z", "HEAD").stdout)
+    staged = _split_z(_git("diff", "--name-only", "-z", "--cached").stdout)
+    return sorted({*unstaged, *staged, *(get_untracked_files() if untracked is None else untracked)})
 
 
 # Per-worktree, so two linked worktrees of one repo keep separate baselines.
@@ -304,7 +345,7 @@ def write_turn_tree(tree: str) -> None:
 
 
 def get_tree_numstat(base: str, now: str) -> dict[str, tuple[int, int]]:
-    return _parse_numstat(_git("diff", "--numstat", "--no-renames", base, now).stdout)
+    return _parse_numstat(_git("diff", "--numstat", "-z", "--no-renames", base, now).stdout)
 
 
 def get_tree_diff(base: str, now: str, path: str, context: int = 3, *, ignore_whitespace: bool = False) -> str:

@@ -27,7 +27,7 @@ LAST_TURN = "last-turn"
 
 router = APIRouter(prefix="/api")
 
-_diff_cache: dict[tuple[str, str, str, str, float], str] = {}
+_diff_cache: dict[tuple[str, str, str, str, float, str | None], str] = {}
 _cache_lock = threading.Lock()
 _MAX_CACHE = 128
 
@@ -45,17 +45,20 @@ def _get_diff(path: str, view: str, context: int = 3, ignore_whitespace: bool = 
     repo_id = str(get_repo_root())
     merge_base = app_state.merge_base
     mtime = get_file_mtime(path)
+    # A rename can re-pair without the file itself changing, so the old path is part of the key.
+    change = app_state.file_status.get(path) if view == "all" else None
+    old_path = change.old_path if change else None
     ws_flag = "w" if ignore_whitespace else ""
     turn = app_state.last_turn if view == LAST_TURN else None
     cache_view = f"{view}@{turn.base}" if turn else view
-    cache_key = (repo_id, merge_base, path, f"{cache_view}:c{context}:{ws_flag}", mtime)
+    cache_key = (repo_id, merge_base, path, f"{cache_view}:c{context}:{ws_flag}", mtime, old_path)
 
     with _cache_lock:
         if cache_key in _diff_cache:
             return _diff_cache[cache_key]
 
     if view == "all":
-        result = get_full_diff(merge_base, path, context, ignore_whitespace=ignore_whitespace)
+        result = get_full_diff(merge_base, path, context, ignore_whitespace=ignore_whitespace, old_path=old_path)
     elif view == "working":
         result = get_working_diff(path, context, ignore_whitespace=ignore_whitespace)
     elif view == LAST_TURN:
@@ -141,30 +144,34 @@ def view_files(view: str) -> tuple[list[str], dict[str, tuple[int, int]]]:
 
 def _file_entries(view: str, order: str, hide_ignored: bool) -> list[dict]:
     files, numstat = view_files(view)
+    statuses = app_state.file_status if view == "all" else {}
     result = []
     for f in files:
         adds, dels = numstat.get(f, (0, 0))
         risk_score, risk_level, risk_reasons = _score_risk(f, adds, dels)
         comments = app_state.comments.get(f, [])
-        result.append(
-            {
-                "path": f,
-                "short_name": short_name(f),
-                "dir": f.rpartition("/")[0] or ".",
-                "reviewed": f in app_state.reviewed,
-                "review_mtime": app_state.reviewed.get(f),
-                "file_mtime": get_file_mtime(f),
-                "has_comments": f in app_state.comments,
-                "comment_count": len(comments),
-                "open_comment_count": sum(1 for c in comments if is_comment_open(c)),
-                "adds": adds,
-                "dels": dels,
-                "risk_score": risk_score,
-                "risk_level": risk_level,
-                "risk_reasons": risk_reasons,
-                "ignored": _is_ignored(f),
-            }
-        )
+        entry = {
+            "path": f,
+            "short_name": short_name(f),
+            "dir": f.rpartition("/")[0] or ".",
+            "reviewed": f in app_state.reviewed,
+            "review_mtime": app_state.reviewed.get(f),
+            "file_mtime": get_file_mtime(f),
+            "has_comments": f in app_state.comments,
+            "comment_count": len(comments),
+            "open_comment_count": sum(1 for c in comments if is_comment_open(c)),
+            "adds": adds,
+            "dels": dels,
+            "risk_score": risk_score,
+            "risk_level": risk_level,
+            "risk_reasons": risk_reasons,
+            "ignored": _is_ignored(f),
+        }
+        if change := statuses.get(f):
+            entry["status"] = change.status
+            if change.old_path:
+                entry["old_path"] = change.old_path
+        result.append(entry)
     if hide_ignored:
         result = [f for f in result if not f["ignored"]]
     return _order_files(result, order)

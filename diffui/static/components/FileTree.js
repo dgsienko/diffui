@@ -5,6 +5,9 @@ import { useResize } from '../lib/utils.js';
 
 const html = htm.bind(h);
 
+// The server's status when the view has one (the all view), else a guess from the counts.
+const statusOf = (f) => f.status || (f.adds > 0 && f.dels > 0 ? 'modified' : f.dels > 0 ? 'deleted' : 'added');
+
 const GROUP_KEYS = {
   dir: (f) => {
     const parts = f.path.split('/');
@@ -14,7 +17,7 @@ const GROUP_KEYS = {
     const ext = f.path.includes('.') ? f.path.split('.').pop() : null;
     return ext ? `.${ext}` : 'Other';
   },
-  status: (f) => (f.adds > 0 && f.dels > 0 ? 'modified' : f.dels > 0 ? 'deleted' : 'added'),
+  status: statusOf,
 };
 
 function groupBy(files, keyOf) {
@@ -56,7 +59,7 @@ function TreeFiles({ files, activeFile, onSelect, commentsPulse }) {
         tabindex="0"
         onClick=${() => onSelect(f.path)}
         onKeyDown=${(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(f.path); } }}
-        title=${f.path}
+        title=${f.old_path ? `${f.old_path} → ${f.path}` : f.path}
       >
         ${f.risk_level && f.risk_level !== 'low' && html`<span class=${'risk-dot risk-' + f.risk_level} title=${RISK_TITLES[f.risk_level]}></span>`}
         ${f.reviewed ? '✓ ' : ''}${f.short_name}

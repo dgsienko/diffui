@@ -12,9 +12,11 @@ from watchfiles import awatch
 from diffui.git_utils import (
     _comments_path,
     get_diff_numstat,
+    get_diff_status,
     get_file_mtime,
     get_git_dir,
     get_repo_root,
+    get_untracked_files,
     get_working_changed_files,
     load_comments,
     save_reviewed,
@@ -96,7 +98,9 @@ def _apply_state_updates(events: list[str]) -> list[str]:
             restart_watcher()
     elif "files_changed" in events:
         app_state.numstat = get_diff_numstat(app_state.merge_base)
-        app_state.working_files = get_working_changed_files()
+        untracked = get_untracked_files()
+        app_state.file_status = get_diff_status(app_state.merge_base, untracked)
+        app_state.working_files = get_working_changed_files(untracked)
         app_state.reload_last_turn()
         _invalidate_stale_reviews()
 

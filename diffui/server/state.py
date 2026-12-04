@@ -6,15 +6,18 @@ from pathlib import Path
 
 from diffui.git_utils import (
     Commit,
+    FileStatus,
     clear_branch_cache,
     current_branch,
     get_branch_commits,
     get_changed_files,
     get_diff_numstat,
+    get_diff_status,
     get_main_branch,
     get_merge_base,
     get_repo_root,
     get_tree_numstat,
+    get_untracked_files,
     get_working_changed_files,
     is_comment_open,
     load_comments,
@@ -46,6 +49,7 @@ class AppState:
         self.all_files: list[str] = []
         self.working_files: list[str] = []
         self.numstat: dict[str, tuple[int, int]] = {}
+        self.file_status: dict[str, FileStatus] = {}
         self._last_turn: LastTurn | None = None
         self._last_turn_stale = True
         self.reviewed: dict[str, float] = {}
@@ -75,7 +79,9 @@ class AppState:
         self.commits = get_branch_commits(self.merge_base)
         self.all_files = get_changed_files(self.merge_base)
         self.numstat = get_diff_numstat(self.merge_base)
-        self.working_files = get_working_changed_files()
+        untracked = get_untracked_files()
+        self.file_status = get_diff_status(self.merge_base, untracked)
+        self.working_files = get_working_changed_files(untracked)
         self.reload_last_turn()
         self.reviewed = load_reviewed()
         self.comments = load_comments()

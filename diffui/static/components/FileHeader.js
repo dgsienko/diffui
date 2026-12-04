@@ -8,7 +8,7 @@ const html = htm.bind(h);
 
 const MODES = [['unified', 'Unified'], ['split', 'Split'], ['file', 'File']];
 
-export function FileHeader({ activeFile, stats, reviewed, diffMode, onDiffModeChange, ignoreWhitespace, onToggleWhitespace, showReviewed, onToggleShowReviewed, showBlame, onToggleBlame, contextLines, onExpandContext, showAllLines, onToggleAllLines, openCommentCount, onBulkResolve, onToggleReview, previewing, browsing, onTogglePreview, keybindings }) {
+export function FileHeader({ activeFile, oldPath, stats, reviewed, diffMode, onDiffModeChange, ignoreWhitespace, onToggleWhitespace, showReviewed, onToggleShowReviewed, showBlame, onToggleBlame, contextLines, onExpandContext, showAllLines, onToggleAllLines, openCommentCount, onBulkResolve, onToggleReview, previewing, browsing, onTogglePreview, keybindings }) {
   const name = activeFile ? shortName(activeFile) : '';
   const dir = activeFile ? activeFile.slice(0, activeFile.length - name.length) : '';
   const previewable = activeFile && isPreviewable(activeFile);
@@ -45,6 +45,7 @@ export function FileHeader({ activeFile, stats, reviewed, diffMode, onDiffModeCh
               <span class="stats-del">−${stats.dels}</span>
             </span>
           `}
+          ${oldPath && diffMode === 'file' && html`<span class="file-header-note" title=${oldPath}>Renamed from ${oldPath}</span>`}
         `}
       </div>
       <div class="file-header-actions">
