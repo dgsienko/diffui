@@ -295,8 +295,7 @@ def _parse_name_status(stdout: str) -> dict[str, FileStatus]:
         kind = code[0]
         first = next(fields, "")
         path = next(fields, "") if kind == "R" else first
-        if path:
-            result[path] = FileStatus(_STATUS_NAMES.get(kind, "modified"), first if kind == "R" else None)
+        result[path] = FileStatus(_STATUS_NAMES.get(kind, "modified"), first if kind == "R" else None)
     return result
 
 

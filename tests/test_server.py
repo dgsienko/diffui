@@ -687,14 +687,14 @@ class TestLastTurn:
         assert started is True
         assert _server_app.get("/api/last-turn").json()["reason"] == "Nothing has changed since the last turn started"
 
-        extra, fresh = temp_repo / "extra.py", temp_repo / "fresh.txt"
+        extra, fresh = temp_repo / "extra.py", temp_repo / "frésh.txt"
         try:
             extra.write_text("VALUE = 1\nVALUE = 2\n")
             fresh.write_text("brand new\n")
             _apply_state_updates(["files_changed"])
 
             files = _server_app.get("/api/files?view=last-turn").json()
-            assert [(f["path"], f["adds"], f["dels"]) for f in files] == [("extra.py", 1, 0), ("fresh.txt", 1, 0)]
+            assert [(f["path"], f["adds"], f["dels"]) for f in files] == [("extra.py", 1, 0), ("frésh.txt", 1, 0)]
             assert _server_app.get("/api/last-turn").json()["reason"] is None
             diff = _server_app.get("/api/diff/extra.py?view=last-turn").json()
             assert [ln["text"] for h in diff["hunks"] for ln in h["lines"] if ln["type"] == "add"] == ["+VALUE = 2"]
