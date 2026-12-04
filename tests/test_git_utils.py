@@ -205,14 +205,13 @@ class TestParseNumstat:
 
 class TestDiffStatus:
     def test_reads_every_kind_of_change(self):
-        out = "A\0a.py\0M\0m.py\0D\0d.py\0T\0t.py\0R087\0old.py\0new.py\0C100\0src.py\0copy.py\0"
+        out = "A\0a.py\0M\0m.py\0D\0d.py\0T\0t.py\0R087\0old.py\0new.py\0"
         assert _parse_name_status(out) == {
             "a.py": FileStatus("added"),
             "m.py": FileStatus("modified"),
             "d.py": FileStatus("deleted"),
             "t.py": FileStatus("modified"),
             "new.py": FileStatus("renamed", "old.py"),
-            "copy.py": FileStatus("added"),
         }
 
     def test_working_files_keep_non_ascii_names(self, rename_repo):

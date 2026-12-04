@@ -282,11 +282,11 @@ class FileStatus(NamedTuple):
     old_path: str | None = None
 
 
-_STATUS_NAMES = {"A": "added", "C": "added", "D": "deleted", "R": "renamed"}
+_STATUS_NAMES = {"A": "added", "D": "deleted", "R": "renamed"}
 
 
 def _parse_name_status(stdout: str) -> dict[str, FileStatus]:
-    """Parse `git diff --name-status -z` into path -> status. A rename or copy lists the old path, then the new one."""
+    """Parse `git diff --name-status -z` into path -> status. A rename lists the old path, then the new one."""
     result: dict[str, FileStatus] = {}
     fields = iter(stdout.split("\0"))
     for code in fields:
@@ -294,7 +294,7 @@ def _parse_name_status(stdout: str) -> dict[str, FileStatus]:
             continue
         kind = code[0]
         first = next(fields, "")
-        path = next(fields, "") if kind in "RC" else first
+        path = next(fields, "") if kind == "R" else first
         if path:
             result[path] = FileStatus(_STATUS_NAMES.get(kind, "modified"), first if kind == "R" else None)
     return result
