@@ -319,6 +319,22 @@ class TestFileStatus:
         assert [f["path"] for f in files] == ["fresh.txt"]
         assert "status" not in files[0]
 
+    def test_renamed_file_diff_shows_only_its_edits(self, client):
+        data = client.get("/api/diff/new.py").json()
+        lines = [ln for h in data["hunks"] for ln in h["lines"] if ln["type"] != "context"]
+        assert [(ln["type"], ln["text"]) for ln in lines] == [
+            ("remove", "-def f9(): ..."),
+            ("add", "+def changed(): ..."),
+        ]
+        assert (data["adds"], data["dels"]) == (1, 1)
+        assert data["file_note"].startswith("Renamed from old.py")
+
+        # Comments anchor on the diff line index of the new path, as for any other file.
+        index = next(ln["index"] for ln in lines if ln["type"] == "add")
+        client.post("/api/comments", json={"file_path": "new.py", "line_index": index, "comment": "why"})
+        saved = client.get("/api/comments").json()["new.py"]
+        assert [c["line_index"] for c in saved] == [index]
+
 
 class TestReviewModule:
     def test_build_agent_context_with_comments(self):

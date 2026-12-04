@@ -181,11 +181,14 @@ def get_branch_commits(merge_base: str) -> list[Commit]:
     return commits
 
 
-def get_full_diff(merge_base: str, path: str, context: int = 3, *, ignore_whitespace: bool = False) -> str:
-    args = ["diff", f"-U{context}"]
+def get_full_diff(
+    merge_base: str, path: str, context: int = 3, *, ignore_whitespace: bool = False, old_path: str | None = None
+) -> str:
+    # Naming both paths lets git pair them as a rename, so only the real edits show.
+    args = ["diff", "-M", f"-U{context}"] if old_path else ["diff", f"-U{context}"]
     if ignore_whitespace:
         args.append("-w")
-    args.extend([merge_base, "--", path])
+    args.extend([merge_base, "--", *([old_path] if old_path else []), path])
     result = _git(*args).stdout
     if result.strip() or _is_tracked(path):
         return result

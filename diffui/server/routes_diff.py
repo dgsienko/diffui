@@ -55,7 +55,9 @@ def _get_diff(path: str, view: str, context: int = 3, ignore_whitespace: bool = 
             return _diff_cache[cache_key]
 
     if view == "all":
-        result = get_full_diff(merge_base, path, context, ignore_whitespace=ignore_whitespace)
+        change = app_state.file_status.get(path)
+        old_path = change.old_path if change else None
+        result = get_full_diff(merge_base, path, context, ignore_whitespace=ignore_whitespace, old_path=old_path)
     elif view == "working":
         result = get_working_diff(path, context, ignore_whitespace=ignore_whitespace)
     elif view == LAST_TURN:
